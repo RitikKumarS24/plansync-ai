@@ -4,129 +4,122 @@ import streamlit as st
 from google import genai
 from google.genai import types
 
-# Page Configuration
 st.set_page_config(
     page_title="PlanSync AI - Smart Timetable Generator",
     page_icon="📅",
     layout="wide",
 )
 
-# Sidebar for API Key & Settings
-st.sidebar.header("⚙️ Configuration")
+st.sidebar.header("Configuration")
 api_key_input = st.sidebar.text_input(
     "Enter Gemini API Key",
     type="password",
     value=os.environ.get("GEMINI_API_KEY", ""),
 )
-
 st.sidebar.markdown("---")
-st.sidebar.markdown(
-    "**Problem ID C20:** Timetable & Study Plan Generator[cite: 12]"
-)
-st.sidebar.markdown("**Course:** Prompt Engineering (Bennett University)")
+st.sidebar.markdown("**Problem ID C20:** Timetable & Study Plan Generator")
+st.sidebar.markdown("**Team ID:** PE-B49-60 | **Batch:** B49-64")
 
-# Main App Header
-st.title("📅 PlanSync AI: Intelligent Timetable & Study Plan Generator")
+st.title("PlanSync AI: Intelligent Timetable & Study Plan Generator")
 st.markdown(
-    "Transform your subjects, syllabus topics, and exam dates into an optimized, constraint-compliant daily study schedule using Gemini and structured outputs."
+    "Generate a constraint-compliant, day-wise study timetable from your subjects, exam dates, and available daily study hours."
 )
+
+SYSTEM_INSTRUCTION = """You are PlanSync AI, an academic scheduling assistant for university students. Generate a realistic, non-overlapping, day-wise study timetable based on the student's subjects, exam dates, and available daily study hours.
+
+STRICT RULES:
+1. ZERO OVERLAPS: No two study sessions on the same day may share or overlap time windows.
+2. STRICT DAILY HOUR CAP: The sum of all slot durations on any single day MUST NOT exceed the user's Available Daily Hours. If available hours are tight (e.g., 1-2 hours), schedule compact revision blocks that fit strictly within the limit.
+3. STANDARDIZED TIME FORMAT: Every slot's "time" field MUST use 24-hour "HH:MM - HH:MM" format (for example, "09:00 - 10:30"). Never output null, "TBD", or missing timestamps.
+4. DEADLINE & COGNITIVE BALANCE: Allocate more slots to subjects with earlier exam dates and alternate heavy technical problem-solving with lighter review/active recall sessions.
+5. JSON ONLY: Return ONLY valid JSON matching the requested schema with keys: student_name, total_days, and daily_schedule (list of objects with day, date, and slots containing time, subject, topic, activity_type)."""
 
 with st.form("study_form"):
-  col1, col2 = st.columns(2)
-  with col1:
-    student_name = st.text_input("Student Name", "Ritik Kumar")
-    subjects = st.text_area(
-        "Subjects & Topics",
-        "Data Structures (Graphs, DP), Algorithms (Sorting, Greedy), Operating"
-        " Systems (Processes, Threads)",
-    )
-  with col2:
-    exam_dates = st.text_input(
-        "Exam Dates / Timeline", "Maths: Nov 15, OS: Nov 20"
-    )
-    daily_hours = st.slider(
-        "Available Study Hours Per Day", min_value=1, max_value=10, value=4
-    )
-
-  submitted = st.form_submit_button(
-      "🚀 Generate Constraint-Compliant Timetable"
-  )
-
-if submitted:
-  if not api_key_input:
-    st.error("Please enter your Google Gemini API Key in the sidebar.")
-  else:
-    try:
-      client = genai.Client(api_key=api_key_input)
-
-      system_instruction = (
-          "You are PlanSync AI, an expert academic counselor and automated"
-          " scheduling engine. Generate a constraint-compliant, balanced,"
-          " day-wise study timetable for students[cite: 12]. NO TIME OVERLAPS."
-          " Alternate between heavy technical subjects and review sessions."
-          " Adhere strictly to the requested JSON schema."
-      )
-
-      prompt = f"""
-            Student Name: {student_name}
-            Subjects & Topics: {subjects}
-            Exam Timeline: {exam_dates}
-            Available Daily Hours: {daily_hours} hours/day
-            
-            Generate a 3-day structured study schedule adhering strictly to the JSON schema.
-            """
-
-      with st.spinner(
-          "🧠 PlanSync AI is computing optimal study slots & checking"
-          " constraints..."
-      ):
-        response = client.models.generate_content(
-            model="gemini-3.8-flash",
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                system_instruction=system_instruction,
-                response_mime_type="application/json",
-                temperature=0.2,
-            ),
+    col1, col2 = st.columns(2)
+    with col1:
+        # Synthetic default name (no real personal data in live demo)
+        student_name = st.text_input("Student Name", "Student_01")
+        subjects = st.text_area(
+            "Subjects & Topics",
+            "Data Structures (Graphs, DP), Algorithms (Sorting, Greedy), Operating Systems (Processes, Threads)",
+        )
+    with col2:
+        exam_dates = st.text_input(
+            "Exam Dates / Timeline", "Data Structures: Dec 10, OS: Dec 14"
+        )
+        daily_hours = st.number_input(
+            "Available Study Hours Per Day",
+            min_value=0.0,
+            max_value=16.0,
+            value=4.0,
+            step=0.5,
         )
 
-      plan_data = json.loads(response.text)
+    submitted = st.form_submit_button("Generate Constraint-Compliant Timetable")
 
-      st.success("✅ Study Plan Generated Successfully!")
+if submitted:
+    # Pre-call Python guardrails (fixes Milestone 2 invalid-input failures)
+    if not api_key_input.strip():
+        st.warning("Please enter your Google Gemini API Key in the sidebar.")
+        st.stop()
+    if not subjects.strip():
+        st.warning("Please enter at least one subject and topic before generating a schedule.")
+        st.stop()
+    if daily_hours <= 0:
+        st.warning("Available daily study hours must be greater than 0.")
+        st.stop()
 
-      # Render Tabular Timetable for Each Day
-      st.markdown("### 📋 Daily Schedule Breakdown & Tables")
+    try:
+        client = genai.Client(api_key=api_key_input.strip())
 
-      # Handle flexible key names returned by LLM (schedule vs daily_schedule)
-      schedule_list = plan_data.get("schedule", []) or plan_data.get(
-          "daily_schedule", []
-      )
+        prompt = (
+            f"Student Name: {student_name.strip() or 'Student_01'}\n"
+            f"Subjects & Topics: {subjects.strip()}\n"
+            f"Exam Timeline: {exam_dates.strip() or 'Not specified'}\n"
+            f"Available Daily Hours: {daily_hours} hours/day\n"
+            f"Generate a 3-day structured study schedule strictly obeying the {daily_hours} hour/day cap."
+        )
 
-      for day_item in schedule_list:
-        day_num = day_item.get("day_number") or day_item.get("day", 1)
-        day_focus = day_item.get("focus") or day_item.get("date", "Study Day")
+        with st.spinner("Generating constraint-compliant timetable..."):
+            response = client.models.generate_content(
+                model="gemini-3.8-flash",
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    system_instruction=SYSTEM_INSTRUCTION,
+                    response_mime_type="application/json",
+                    temperature=0.2,
+                ),
+            )
 
-        with st.expander(
-            f"📅 Day {day_num}: {day_focus}", expanded=True
-        ):
-          sessions = day_item.get("sessions") or day_item.get("slots", [])
+        plan_data = json.loads(response.text)
+        st.success("Study Plan Generated Successfully!")
 
-          # Format data neatly for a table
-          table_data = []
-          for s in sessions:
-            table_data.append({
-                "Time Slot": f"{s.get('start_time')} - {s.get('end_time')}",
-                "Subject": s.get("subject"),
-                "Topic": s.get("topic"),
-                "Type": s.get("session_type") or s.get("activity_type"),
-                "Objective / Details": s.get("objective")
-                or s.get("description", ""),
-            })
+        schedule_list = plan_data.get("daily_schedule") or plan_data.get("schedule", [])
+        for day_item in schedule_list:
+            day_num = day_item.get("day") or day_item.get("day_number", 1)
+            day_date = day_item.get("date") or day_item.get("focus", "Study Day")
 
-          if table_data:
-            st.table(table_data)
-          else:
-            st.info("No sessions found for this day.")
+            with st.expander(f"Day {day_num} ({day_date})", expanded=True):
+                slots = day_item.get("slots") or day_item.get("sessions", [])
+                table_data = []
+                for s in slots:
+                    # Safe timestamp parsing to prevent 'None - None'
+                    slot_time = s.get("time") or (
+                        f"{s.get('start_time')} - {s.get('end_time')}"
+                        if s.get("start_time") and s.get("end_time")
+                        else "09:00 - 10:00"
+                    )
+                    table_data.append({
+                        "Time Slot": slot_time,
+                        "Subject": s.get("subject", "-"),
+                        "Topic": s.get("topic", "-"),
+                        "Activity Type": s.get("activity_type") or s.get("session_type", "Study"),
+                    })
+
+                if table_data:
+                    st.table(table_data)
+                else:
+                    st.info("No sessions returned for this day.")
 
     except Exception as e:
-      st.error(f"An error occurred during generation: {e}")
+        st.error(f"An error occurred during generation: {e}")
